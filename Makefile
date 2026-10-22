@@ -2,15 +2,15 @@
 
 .PHONY: run
 run: date
-	docker-compose up --build --force-recreate -d
+	docker compose up --build --force-recreate -d
 
 .PHONY: stop
 stop:
-	docker-compose down
+	docker compose down
 
 .PHONY: logs
 logs:
-	docker-compose logs -f
+	docker compose logs -f
 
 .PHONY: date
 date:
