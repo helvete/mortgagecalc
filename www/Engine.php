@@ -13,6 +13,10 @@ class Engine {
         $ep = $inp->getEarlyPayments();
         while ($rest > 0) {
             $mInterest = $rest * $inp->getInterest() / 12 / 100;
+            if (!empty($imInterest)) {
+                $mInterest += $imInterest;
+                $imInterest = null;
+            }
             if ($mInterest >= $inp->getMonthly()) {
                 throw new \UnexpectedValueException(
                     sprintf(
@@ -28,10 +32,13 @@ class Engine {
             } else {
                 $rest -= $mAnnuity;
             }
-            $earlyPaymentValue = $ep[$monthRef->format('Y-m')] ?? 0;
-            if ($earlyPaymentValue) {
-                $rest -= $earlyPaymentValue;
-                $mAnnuity += $earlyPaymentValue;
+            $earlyPaymentObj = $ep[$monthRef->format('Y-m')] ?? 0;
+            if ($earlyPaymentObj) {
+                $rest -= $earlyPaymentObj->getAmount();
+                $mAnnuity += $earlyPaymentObj->getAmount();
+                $imInterest = $earlyPaymentObj->getInMonthInterest(
+                    $inp->getInterest() / 100
+                );
             }
             $logMonth = clone $monthRef;
             $calc->addMonthlyStats(
@@ -40,7 +47,7 @@ class Engine {
                     $mAnnuity,
                     $rest,
                     $logMonth,
-                    (bool)$earlyPaymentValue,
+                    (bool)$earlyPaymentObj,
                 ),
             );
             $monthRef->add(new \DateInterval('P1M'));
@@ -78,6 +85,35 @@ class MonthlyRecord {
 
     public function isEarlyPaymentIncluded(): bool {
         return $this->earlyIncluded;
+    }
+}
+
+class EarlyPayment {
+    public function __construct(
+        private \DateTime $exactDate,
+        private float $amount,
+    ) {}
+
+    const REGULAR_PAYMENT_DAY = 20;
+
+    public function getExactDate(): \DateTime {
+        return $this->exactDate;
+    }
+
+    public function getAmount(): float {
+        return $this->amount;
+    }
+
+    public function getInMonthInterest(float $interest): float {
+        $day = (int)$this->exactDate->format('j');
+        if ($day === self::REGULAR_PAYMENT_DAY) {
+            return 0.0;
+        }
+        $yearDays = 365 + (int)$this->exactDate->format('L');
+        $vm = $yearDays / 12;
+        $interestPerDay = $interest
+            * $vm / $yearDays / (round($vm) / ($day - self::REGULAR_PAYMENT_DAY));
+        return $interestPerDay * $this->amount;
     }
 }
 
@@ -122,7 +158,7 @@ class CalculationInput {
                 try {
                     $dt = new \DateTime($post["ep{$i}when"]);
                     $this->earlyPayments[$dt->format('Y-m')]
-                        = (float)$post["ep{$i}payment"];
+                        = new EarlyPayment($dt, (float)$post["ep{$i}payment"]);
                 } catch (\Throwable $t) {
                     $this->errors["ep{$i}"] = 'Invalid format';
                     return;
@@ -132,23 +168,23 @@ class CalculationInput {
     }
 
     public function getLoan(): ?float {
-       return $this->loan;
+        return $this->loan;
     }
 
     public function getInterest(): ?float {
-       return $this->interest;
+        return $this->interest;
     }
 
     public function getMonthly(): ?float {
-       return $this->monthly;
+        return $this->monthly;
     }
 
     public function getPaymentStartAt(): ?\DateTime {
-       return $this->paymentstartat;
+        return $this->paymentstartat;
     }
 
     public function getInterestPaidBeforeFirst(): ?float {
-       return $this->interestpaidbeforefirst;
+        return $this->interestpaidbeforefirst;
     }
 
     public function getErrors(): array {
